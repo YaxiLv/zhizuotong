@@ -1,0 +1,1149 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>智座通 - 图书馆AI智能寻座与预约系统</title>
+    <!-- 引入 Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 引入 Phosphor Icons -->
+    <script src="https://unpkg.com/@phosphor-icons/web"></script>
+    <style>
+        /* 隐藏滚动条但保留滚动功能 */
+        .hide-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .hide-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+        /* 页面切换动画过渡 */
+        .page-view {
+            display: none;
+            animation: fadeIn 0.3s ease-in-out;
+        }
+        .page-view.active {
+            display: block;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        /* 呼吸动画 (AI加载用) */
+        @keyframes pulse-fast {
+            0%, 100% { opacity: 1; transform: scale(1); }
+            50% { opacity: 0.7; transform: scale(0.95); }
+        }
+        .animate-pulse-fast {
+            animation: pulse-fast 1s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+        }
+        .animate-fade-in {
+            animation: fadeIn 0.3s ease-in-out;
+        }
+        /* 移动端模拟容器 */
+        body {
+            background-color: #f3f4f6; /* bg-gray-100 */
+            display: flex;
+            justify-content: center;
+        }
+        #app-container {
+            width: 100%;
+            max-width: 480px;
+            height: 100vh;
+            background-color: #f8fafc; /* bg-slate-50 */
+            position: relative;
+            overflow-y: auto;
+            overflow-x: hidden;
+            box-shadow: 0 0 20px rgba(0,0,0,0.05);
+        }
+    </style>
+</head>
+<body class="text-slate-800 font-sans antialiased relative">
+
+<!-- 全局 Toast 提示容器 -->
+<div id="toast-container" class="fixed top-12 left-1/2 transform -translate-x-1/2 z-[999] flex flex-col gap-2 pointer-events-none w-[90%] max-w-[400px] items-center"></div>
+
+<!-- 修改：将 pb-20 改为 pb-28，增加全局底部安全距离，防止被导航栏遮挡 -->
+<div id="app-container" class="pb-28">
+
+    <!-- ================= 页面 1：首页 ================= -->
+    <div id="page-home" class="page-view active px-4 pt-6">
+        <!-- 1. 顶部标题 -->
+        <div class="flex justify-between items-center mb-6">
+            <div>
+                <h1 class="text-2xl font-bold text-slate-900 tracking-tight">智座通</h1>
+                <p class="text-sm text-slate-500 mt-1">图书馆AI智能寻座与预约系统</p>
+            </div>
+            <button onclick="switchPage('page-admin')" class="p-2 bg-slate-200 rounded-full text-slate-600 hover:bg-slate-300 transition active:scale-90" title="进入管理员后台">
+                <i class="ph ph-sliders-horizontal text-xl"></i>
+            </button>
+        </div>
+
+        <!-- 2. 当前图书馆整体概况 -->
+        <div class="bg-gradient-to-br from-blue-500 to-indigo-600 rounded-2xl p-5 text-white shadow-lg mb-6 relative overflow-hidden">
+            <div class="absolute -right-4 -top-4 opacity-10">
+                <i class="ph ph-buildings text-9xl"></i>
+            </div>
+            <div class="flex justify-between items-end relative z-10">
+                <div>
+                    <p class="text-blue-100 text-sm mb-1">当前在馆人数</p>
+                    <div class="text-3xl font-bold font-mono">1,248 <span class="text-sm font-normal text-blue-200 ml-1">人</span></div>
+                </div>
+                <div class="text-right">
+                    <p class="text-blue-100 text-sm mb-1">当前可用座位</p>
+                    <div class="text-3xl font-bold font-mono text-green-300">342</div>
+                </div>
+            </div>
+            <!-- 修改1：统一调研口径数据 -->
+            <div class="mt-4 pt-4 border-t border-blue-400/30 grid grid-cols-2 gap-y-2 gap-x-4 text-xs relative z-10">
+                <div class="flex items-center"><span class="w-1.5 h-1.5 rounded-full bg-orange-400 mr-2 shadow-[0_0_4px_#fb923c]"></span>南楼二楼：约95%</div>
+                <div class="flex items-center"><span class="w-1.5 h-1.5 rounded-full bg-red-400 mr-2 shadow-[0_0_4px_#f87171]"></span>南楼三楼：100%</div>
+                <div class="flex items-center"><span class="w-1.5 h-1.5 rounded-full bg-yellow-400 mr-2 shadow-[0_0_4px_#facc15]"></span>北楼二楼：约60%</div>
+                <div class="flex items-center"><span class="w-1.5 h-1.5 rounded-full bg-green-400 mr-2 shadow-[0_0_4px_#4ade80]"></span>北楼高层：约30%</div>
+            </div>
+        </div>
+
+        <!-- 3. 快速入口按钮 -->
+        <div class="grid grid-cols-3 gap-3 mb-8">
+            <button onclick="switchPage('page-heatmap')" class="bg-white p-3 rounded-xl shadow-sm border border-slate-100 flex flex-col items-center justify-center gap-2 active:scale-95 transition">
+                <div class="w-10 h-10 rounded-full bg-orange-100 text-orange-500 flex items-center justify-center text-xl"><i class="ph ph-map-trifold"></i></div>
+                <span class="text-xs font-medium">查看热力图</span>
+            </button>
+            <button onclick="goToAI('综合智能推荐')" class="bg-white p-3 rounded-xl shadow-sm border border-slate-100 flex flex-col items-center justify-center gap-2 active:scale-95 transition">
+                <div class="w-10 h-10 rounded-full bg-purple-100 text-purple-500 flex items-center justify-center text-xl"><i class="ph ph-magic-wand"></i></div>
+                <span class="text-xs font-medium">AI智能推荐</span>
+            </button>
+            <button onclick="switchPage('page-reservation')" class="bg-white p-3 rounded-xl shadow-sm border border-slate-100 flex flex-col items-center justify-center gap-2 active:scale-95 transition">
+                <div class="w-10 h-10 rounded-full bg-blue-100 text-blue-500 flex items-center justify-center text-xl"><i class="ph ph-calendar-check"></i></div>
+                <span class="text-xs font-medium">立即预约</span>
+            </button>
+        </div>
+
+        <!-- 4. 用户需求快捷入口 (已升级为场景网格卡片) -->
+        <div class="flex justify-between items-end mb-3">
+            <h3 class="text-lg font-bold flex items-center gap-2"><i class="ph-fill ph-sparkle text-blue-500"></i> 一键场景寻座</h3>
+            <span class="text-xs text-slate-400">AI 智能匹配</span>
+        </div>
+        <div class="grid grid-cols-2 gap-3 mb-6">
+            <!-- 场景1：带电脑 -->
+            <div onclick="goToAI('带电脑学习办公')" class="bg-gradient-to-br from-blue-50 to-blue-100 border border-blue-200 rounded-xl p-3 shadow-sm active:scale-[0.98] transition cursor-pointer relative overflow-hidden">
+                <div class="absolute -right-2 -bottom-2 opacity-20"><i class="ph-fill ph-laptop text-5xl text-blue-500"></i></div>
+                <div class="bg-white/80 w-8 h-8 rounded-full flex items-center justify-center text-blue-600 mb-2 shadow-sm backdrop-blur-sm"><i class="ph ph-plug text-lg"></i></div>
+                <h4 class="font-bold text-slate-800 text-sm mb-1">带电脑学习</h4>
+                <p class="text-[10px] text-slate-500 leading-tight relative z-10">优先有电及大桌面</p>
+            </div>
+
+            <!-- 场景2：沉浸安静 -->
+            <div onclick="goToAI('沉浸式安静学习')" class="bg-gradient-to-br from-purple-50 to-purple-100 border border-purple-200 rounded-xl p-3 shadow-sm active:scale-[0.98] transition cursor-pointer relative overflow-hidden">
+                <div class="absolute -right-2 -bottom-2 opacity-20"><i class="ph-fill ph-headphones text-5xl text-purple-500"></i></div>
+                <div class="bg-white/80 w-8 h-8 rounded-full flex items-center justify-center text-purple-600 mb-2 shadow-sm backdrop-blur-sm"><i class="ph ph-speaker-slash text-lg"></i></div>
+                <h4 class="font-bold text-slate-800 text-sm mb-1">沉浸式安静</h4>
+                <p class="text-[10px] text-slate-500 leading-tight relative z-10">过滤讨论区及噪音</p>
+            </div>
+
+            <!-- 场景3：拼桌讨论 -->
+            <div onclick="goToAI('小组拼桌讨论')" class="bg-gradient-to-br from-orange-50 to-orange-100 border border-orange-200 rounded-xl p-3 shadow-sm active:scale-[0.98] transition cursor-pointer relative overflow-hidden">
+                <div class="absolute -right-2 -bottom-2 opacity-20"><i class="ph-fill ph-users-three text-5xl text-orange-500"></i></div>
+                <div class="bg-white/80 w-8 h-8 rounded-full flex items-center justify-center text-orange-600 mb-2 shadow-sm backdrop-blur-sm"><i class="ph ph-chats text-lg"></i></div>
+                <h4 class="font-bold text-slate-800 text-sm mb-1">小组讨论</h4>
+                <p class="text-[10px] text-slate-500 leading-tight relative z-10">推荐开放式拼桌区</p>
+            </div>
+
+            <!-- 场景4：朗读背诵 -->
+            <div onclick="goToAI('考研背诵专区')" class="bg-gradient-to-br from-green-50 to-green-100 border border-green-200 rounded-xl p-3 shadow-sm active:scale-[0.98] transition cursor-pointer relative overflow-hidden">
+                <div class="absolute -right-2 -bottom-2 opacity-20"><i class="ph-fill ph-book-open-text text-5xl text-green-500"></i></div>
+                <div class="bg-white/80 w-8 h-8 rounded-full flex items-center justify-center text-green-600 mb-2 shadow-sm backdrop-blur-sm"><i class="ph ph-megaphone text-lg"></i></div>
+                <h4 class="font-bold text-slate-800 text-sm mb-1">朗读与背书</h4>
+                <p class="text-[10px] text-slate-500 leading-tight relative z-10">寻找专属发声区域</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- ================= 页面 2：实时热力图页 ================= -->
+    <div id="page-heatmap" class="page-view px-0 pt-4 bg-white min-h-screen">
+        <div class="px-4 flex items-center justify-between mb-4">
+            <h2 class="text-xl font-bold">区域实时热力</h2>
+            <i class="ph ph-map-trifold text-slate-400 text-xl"></i>
+        </div>
+
+        <!-- 1. 楼层切换 (已完善并增加真实筛选支持) -->
+        <div class="flex overflow-x-auto hide-scrollbar px-4 pb-2 gap-2 border-b border-slate-100" id="floor-tabs">
+            <button onclick="selectFloor(this)" data-floor="全部" class="whitespace-nowrap px-4 py-1.5 rounded-full bg-blue-500 text-white text-sm font-medium transition active:scale-95 shadow-md shadow-blue-200">全部</button>
+            <button onclick="selectFloor(this)" data-floor="南楼二楼" class="whitespace-nowrap px-4 py-1.5 rounded-full bg-slate-100 text-slate-600 text-sm transition active:scale-95">南楼二楼</button>
+            <button onclick="selectFloor(this)" data-floor="南楼三楼" class="whitespace-nowrap px-4 py-1.5 rounded-full bg-slate-100 text-slate-600 text-sm transition active:scale-95">南楼三楼</button>
+            <button onclick="selectFloor(this)" data-floor="南楼四五楼" class="whitespace-nowrap px-4 py-1.5 rounded-full bg-slate-100 text-slate-600 text-sm transition active:scale-95">南楼四/五楼</button>
+            <button onclick="selectFloor(this)" data-floor="北楼低层" class="whitespace-nowrap px-4 py-1.5 rounded-full bg-slate-100 text-slate-600 text-sm transition active:scale-95">北楼低层(1-2楼)</button>
+            <button onclick="selectFloor(this)" data-floor="北楼高层" class="whitespace-nowrap px-4 py-1.5 rounded-full bg-slate-100 text-slate-600 text-sm transition active:scale-95">北楼高层(3-5楼)</button>
+        </div>
+
+        <!-- 5. 筛选条件 -->
+        <div class="flex overflow-x-auto hide-scrollbar px-4 py-3 gap-2 bg-slate-50 border-b border-slate-100">
+            <button onclick="toggleFilter(this)" class="whitespace-nowrap px-2 py-1 bg-white border border-slate-200 rounded text-xs flex items-center gap-1 text-slate-600 active:scale-95 transition"><i class="ph ph-armchair"></i> 只看空闲</button>
+            <button onclick="toggleFilter(this)" class="whitespace-nowrap px-2 py-1 bg-white border border-slate-200 rounded text-xs flex items-center gap-1 text-slate-600 active:scale-95 transition"><i class="ph ph-plug"></i> 只看有电</button>
+            <button onclick="toggleFilter(this)" class="whitespace-nowrap px-2 py-1 bg-white border border-slate-200 rounded text-xs flex items-center gap-1 text-slate-600 active:scale-95 transition"><i class="ph ph-speaker-slash"></i> 只看安静区</button>
+            <button onclick="toggleFilter(this)" class="whitespace-nowrap px-2 py-1 bg-white border border-slate-200 rounded text-xs flex items-center gap-1 text-slate-600 active:scale-95 transition"><i class="ph ph-check-circle"></i> 插座正常</button>
+        </div>
+
+        <!-- 3. 图例说明 -->
+        <div class="px-4 py-3 flex justify-between items-center text-xs text-slate-500 border-b border-slate-100">
+            <div class="flex items-center gap-1"><span class="w-3 h-3 rounded bg-green-100 border border-green-300"></span>空闲</div>
+            <div class="flex items-center gap-1"><span class="w-3 h-3 rounded bg-yellow-100 border border-yellow-300"></span>较满</div>
+            <div class="flex items-center gap-1"><span class="w-3 h-3 rounded bg-orange-100 border border-orange-300"></span>紧张</div>
+            <div class="flex items-center gap-1"><span class="w-3 h-3 rounded bg-red-100 border border-red-300"></span>爆满</div>
+        </div>
+
+        <!-- 2 & 4. 热力状态图 (块状) + 资源标签 -->
+        <div id="heatmap-cards" class="p-4 flex flex-col gap-4">
+            
+            <!-- 爆满区域 -->
+            <div class="bg-red-50 border border-red-100 rounded-xl p-4 shadow-sm relative overflow-hidden">
+                <div class="absolute right-0 top-0 bottom-0 w-2 bg-red-500"></div>
+                <div class="flex justify-between items-start mb-2">
+                    <div class="flex items-center gap-2">
+                        <h3 class="font-bold text-slate-800 text-lg">南楼三楼 A区</h3>
+                        <span class="bg-red-500 text-white text-xs px-2 py-1 rounded font-bold">爆满 (100%)</span>
+                    </div>
+                    <!-- 修改4：增加候补按钮 -->
+                    <button onclick="waitlistSeat('南楼三楼 A区')" class="text-[10px] bg-red-100 text-red-600 px-2 py-1 rounded border border-red-200 active:scale-95 transition flex items-center gap-1"><i class="ph-fill ph-bell-ringing"></i> 提醒我</button>
+                </div>
+                <div class="flex flex-wrap gap-2 mt-3">
+                    <span class="text-xs bg-white text-slate-600 px-2 py-1 rounded border border-slate-200"><i class="ph ph-plug text-blue-500"></i> 有电</span>
+                    <span class="text-xs bg-white text-slate-600 px-2 py-1 rounded border border-slate-200"><i class="ph ph-speaker-slash text-green-500"></i> 安静区</span>
+                    <span class="text-xs bg-white text-slate-600 px-2 py-1 rounded border border-slate-200"><i class="ph ph-sun text-yellow-500"></i> 护眼灯</span>
+                </div>
+            </div>
+
+            <!-- 紧张区域 -->
+            <div class="bg-orange-50 border border-orange-100 rounded-xl p-4 shadow-sm relative overflow-hidden">
+                <div class="absolute right-0 top-0 bottom-0 w-2 bg-orange-500"></div>
+                <div class="flex justify-between items-start mb-2">
+                    <div class="flex items-center gap-2">
+                        <h3 class="font-bold text-slate-800 text-lg">南楼二楼 东侧</h3>
+                        <span class="bg-orange-500 text-white text-xs px-2 py-1 rounded font-bold">紧张 (95%)</span>
+                    </div>
+                    <!-- 修改4：增加候补按钮 -->
+                    <button onclick="waitlistSeat('南楼二楼 东侧')" class="text-[10px] bg-orange-100 text-orange-700 px-2 py-1 rounded border border-orange-200 active:scale-95 transition flex items-center gap-1"><i class="ph-fill ph-bell-ringing"></i> 提醒我</button>
+                </div>
+                <div class="flex flex-wrap gap-2 mt-3">
+                    <span class="text-xs bg-white text-slate-600 px-2 py-1 rounded border border-slate-200"><i class="ph ph-plug text-blue-500"></i> 有电</span>
+                    <!-- 修改2：为维修插座增加高亮和交互 -->
+                    <span onclick="showToast('该区域 2 个座位插座报修中，AI 寻座已自动避让', 'info')" class="text-xs bg-white text-slate-600 px-2 py-1 rounded border border-slate-200 cursor-pointer active:bg-slate-100 transition shadow-[0_0_5px_rgba(239,68,68,0.2)] border-red-200"><i class="ph ph-wrench text-red-500"></i> 插座维修中(2) <i class="ph-fill ph-question text-slate-400"></i></span>
+                    <span class="text-xs bg-white text-slate-600 px-2 py-1 rounded border border-slate-200"><i class="ph ph-users text-purple-500"></i> 拼桌区</span>
+                </div>
+            </div>
+
+            <!-- 较满区域 -->
+            <div class="bg-yellow-50 border border-yellow-100 rounded-xl p-4 shadow-sm relative overflow-hidden">
+                <div class="absolute right-0 top-0 bottom-0 w-2 bg-yellow-400"></div>
+                <div class="flex justify-between items-start mb-2">
+                    <h3 class="font-bold text-slate-800 text-lg">北楼二楼 卡座</h3>
+                    <span class="bg-yellow-500 text-white text-xs px-2 py-1 rounded font-bold">较满 (60%)</span>
+                </div>
+                <div class="flex flex-wrap gap-2 mt-3">
+                    <span class="text-xs bg-white text-slate-600 px-2 py-1 rounded border border-slate-200"><i class="ph ph-battery-warning text-orange-500"></i> 无电</span>
+                    <span class="text-xs bg-white text-slate-600 px-2 py-1 rounded border border-slate-200"><i class="ph ph-chats text-blue-500"></i> 讨论区</span>
+                </div>
+            </div>
+
+            <!-- 空闲区域 -->
+            <div class="bg-green-50 border border-green-100 rounded-xl p-4 shadow-sm relative overflow-hidden">
+                <div class="absolute right-0 top-0 bottom-0 w-2 bg-green-500"></div>
+                <div class="flex justify-between items-start mb-2">
+                    <h3 class="font-bold text-slate-800 text-lg">北楼四楼 阅览区</h3>
+                    <span class="bg-green-500 text-white text-xs px-2 py-1 rounded font-bold">空闲 (30%)</span>
+                </div>
+                <div class="flex flex-wrap gap-2 mt-3">
+                    <span class="text-xs bg-white text-slate-600 px-2 py-1 rounded border border-slate-200"><i class="ph ph-battery-warning text-orange-500"></i> 无电</span>
+                    <span class="text-xs bg-white text-slate-600 px-2 py-1 rounded border border-slate-200"><i class="ph ph-speaker-slash text-green-500"></i> 绝对安静</span>
+                    <span class="text-xs bg-white text-slate-600 px-2 py-1 rounded border border-slate-200"><i class="ph ph-book-open text-blue-500"></i> 背书区</span>
+                </div>
+            </div>
+
+            <!-- 北楼一楼 背诵区 -->
+            <div class="bg-green-50 border border-green-100 rounded-xl p-4 shadow-sm relative overflow-hidden">
+                <div class="absolute right-0 top-0 bottom-0 w-2 bg-green-500"></div>
+                <div class="flex justify-between items-start mb-2">
+                    <h3 class="font-bold text-slate-800 text-lg">北楼一楼 背诵区</h3>
+                    <span class="bg-green-500 text-white text-xs px-2 py-1 rounded font-bold">空闲</span>
+                </div>
+                <div class="flex flex-wrap gap-2 mt-3">
+                    <span class="text-xs bg-white text-slate-600 px-2 py-1 rounded border border-slate-200"><i class="ph ph-megaphone text-blue-500"></i> 背诵区</span>
+                    <span class="text-xs bg-white text-slate-600 px-2 py-1 rounded border border-slate-200"><i class="ph ph-door-open text-green-500"></i> 无需预约</span>
+                </div>
+            </div>
+
+            <!-- 北楼三四五楼 大厅 -->
+            <div class="bg-green-50 border border-green-100 rounded-xl p-4 shadow-sm relative overflow-hidden">
+                <div class="absolute right-0 top-0 bottom-0 w-2 bg-green-500"></div>
+                <div class="flex justify-between items-start mb-2">
+                    <h3 class="font-bold text-slate-800 text-lg">北楼三/四/五楼 大厅</h3>
+                    <span class="bg-green-500 text-white text-xs px-2 py-1 rounded font-bold">空闲 (50%)</span>
+                </div>
+                <div class="flex flex-wrap gap-2 mt-3">
+                    <span class="text-xs bg-white text-slate-600 px-2 py-1 rounded border border-slate-200"><i class="ph ph-battery-warning text-orange-500"></i> 无电</span>
+                    <span class="text-xs bg-white text-slate-600 px-2 py-1 rounded border border-slate-200"><i class="ph ph-speaker-slash text-green-500"></i> 安静区</span>
+                </div>
+            </div>
+
+            <!-- 南楼四五楼 -->
+            <div class="bg-orange-50 border border-orange-100 rounded-xl p-4 shadow-sm relative overflow-hidden">
+                <div class="absolute right-0 top-0 bottom-0 w-2 bg-orange-500"></div>
+                <div class="flex justify-between items-start mb-2">
+                    <h3 class="font-bold text-slate-800 text-lg">南楼四/五楼</h3>
+                    <span class="bg-orange-500 text-white text-xs px-2 py-1 rounded font-bold">紧张 (85%)</span>
+                </div>
+                <div class="flex flex-wrap gap-2 mt-3">
+                    <span class="text-xs bg-white text-slate-600 px-2 py-1 rounded border border-slate-200"><i class="ph ph-plug text-blue-500"></i> 有电</span>
+                </div>
+            </div>
+
+            <!-- 南楼三楼 B区 -->
+            <div class="bg-red-50 border border-red-100 rounded-xl p-4 shadow-sm relative overflow-hidden">
+                <div class="absolute right-0 top-0 bottom-0 w-2 bg-red-500"></div>
+                <div class="flex justify-between items-start mb-2">
+                    <h3 class="font-bold text-slate-800 text-lg">南楼三楼 B区</h3>
+                    <span class="bg-red-500 text-white text-xs px-2 py-1 rounded font-bold">爆满 (100%)</span>
+                </div>
+                <div class="flex flex-wrap gap-2 mt-3">
+                    <span class="text-xs bg-white text-slate-600 px-2 py-1 rounded border border-slate-200"><i class="ph ph-plug text-blue-500"></i> 有电</span>
+                </div>
+            </div>
+
+            <!-- 南楼二楼 西侧 -->
+            <div class="bg-orange-50 border border-orange-100 rounded-xl p-4 shadow-sm relative overflow-hidden">
+                <div class="absolute right-0 top-0 bottom-0 w-2 bg-orange-500"></div>
+                <div class="flex justify-between items-start mb-2">
+                    <h3 class="font-bold text-slate-800 text-lg">南楼二楼 西侧</h3>
+                    <span class="bg-orange-500 text-white text-xs px-2 py-1 rounded font-bold">紧张 (90%)</span>
+                </div>
+                <div class="flex flex-wrap gap-2 mt-3">
+                    <span class="text-xs bg-white text-slate-600 px-2 py-1 rounded border border-slate-200"><i class="ph ph-plug text-blue-500"></i> 有电</span>
+                    <span class="text-xs bg-white text-slate-600 px-2 py-1 rounded border border-slate-200"><i class="ph ph-users text-purple-500"></i> 拼桌区</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ================= 页面 3：AI推荐页 ================= -->
+    <div id="page-ai" class="page-view px-4 pt-6">
+        <h2 class="text-xl font-bold mb-4 flex items-center gap-2"><i class="ph-fill ph-magic-wand text-purple-500"></i> 智能选座</h2>
+
+        <!-- AI 模拟加载状态 -->
+        <div id="ai-loading" class="hidden flex-col items-center justify-center py-20">
+            <div class="w-16 h-16 bg-purple-100 rounded-full flex items-center justify-center animate-pulse-fast mb-4 shadow-lg shadow-purple-200">
+                <i class="ph-fill ph-magic-wand text-3xl text-purple-600"></i>
+            </div>
+            <p class="text-slate-600 font-medium tracking-wider">AI正在综合馆内数据为您规划...</p>
+            <p class="text-xs text-slate-400 mt-2">实时分析拥挤度与设备状态</p>
+        </div>
+
+        <!-- AI 推荐内容 -->
+        <div id="ai-content">
+            <!-- 1. 用户需求显示 -->
+            <div class="bg-slate-800 text-white rounded-xl p-4 mb-6 shadow-md">
+                <div class="flex justify-between items-center mb-2">
+                    <span class="text-sm text-slate-300">当前AI识别需求：</span>
+                    <!-- 修改6：去掉了“开发中”的文案，直接返回重选 -->
+                    <button class="text-xs text-blue-300 underline active:scale-95" onclick="switchPage('page-home')">重新选择</button>
+                </div>
+                <div id="ai-current-req" class="font-bold text-lg mb-2 text-purple-300">带电脑学习办公</div>
+                <div class="flex gap-2 text-xs flex-wrap" id="ai-tags">
+                    <span class="bg-slate-700 px-2 py-1 rounded border border-slate-600">偏好安静</span>
+                    <span class="bg-slate-700 px-2 py-1 rounded border border-slate-600">必须有电</span>
+                    <span class="bg-slate-700 px-2 py-1 rounded border border-slate-600">插座完好</span>
+                </div>
+            </div>
+
+            <h3 class="text-sm font-bold text-slate-500 mb-3 flex items-center gap-1">
+                <i class="ph-fill ph-sparkle text-yellow-500"></i> AI 综合匹配推荐
+            </h3>
+
+            <!-- 2. 推荐结果卡片 (动态生成容器) -->
+            <div id="ai-recommendation-list" class="flex flex-col gap-4 pb-8">
+            </div>
+        </div>
+    </div>
+
+    <!-- ================= 页面 4：预约与签到页 ================= -->
+    <div id="page-reservation" class="page-view px-4 pt-6">
+        <h2 class="text-xl font-bold mb-4">我的预约</h2>
+
+        <!-- 空状态展示 (预留) -->
+        <div id="empty-reservation" class="hidden flex-col items-center justify-center py-20 text-slate-400">
+            <i class="ph ph-armchair text-6xl mb-4 opacity-50"></i>
+            <p>当前暂无预约记录</p>
+            <button onclick="switchPage('page-ai')" class="mt-4 bg-blue-500 text-white px-6 py-2 rounded-full text-sm">去智能找座</button>
+        </div>
+
+        <div id="reservation-content">
+            <!-- 1. 已选区域/座位 -->
+            <div class="bg-white rounded-2xl p-5 shadow-md border-t-4 border-blue-500 mb-4 relative overflow-hidden transition-all duration-300" id="res-card">
+                <div class="absolute -right-6 -top-6 opacity-5 text-blue-500" id="res-icon">
+                    <i class="ph-fill ph-armchair text-9xl"></i>
+                </div>
+                <div class="flex justify-between items-center mb-4 border-b border-slate-100 pb-4">
+                    <div>
+                        <!-- 动态状态标签 -->
+                        <span id="res-status-tag" class="text-xs font-bold text-blue-600 bg-blue-50 px-2 py-1 rounded mb-2 inline-block">当前状态：待签到</span>
+                        <h3 class="text-2xl font-bold text-slate-800 tracking-tight" id="res-area">南楼二楼 A区</h3>
+                        <p class="text-slate-500 mt-1 font-mono text-lg">座位号：<span class="text-blue-600 font-bold" id="res-seat">12号位</span></p>
+                    </div>
+                </div>
+                <div class="flex gap-3 text-xs text-slate-600">
+                    <span class="bg-slate-100 px-2 py-1 rounded"><i class="ph ph-plug text-blue-500"></i> 有电</span>
+                    <span class="bg-slate-100 px-2 py-1 rounded"><i class="ph ph-check-circle text-green-500"></i> 插座正常</span>
+                </div>
+            </div>
+
+            <!-- 2. 预约信息 -->
+            <div class="bg-white rounded-xl p-4 shadow-sm mb-6 border border-slate-100" id="res-time-info">
+                <div class="flex items-center gap-2 mb-3 text-slate-800 font-bold">
+                    <i class="ph ph-clock text-blue-500 text-lg"></i> 预约时间信息
+                </div>
+                <div class="space-y-3 text-sm">
+                    <div class="flex justify-between">
+                        <span class="text-slate-500">预约时段</span>
+                        <span class="font-medium text-slate-800">今日 08:30 - 22:00</span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span class="text-slate-500">座位保留至</span>
+                        <span class="font-bold text-red-500">今日 08:30</span>
+                    </div>
+                    <div class="bg-red-50 text-red-600 text-xs p-2 rounded border border-red-100 flex gap-2">
+                        <i class="ph ph-warning-circle mt-0.5"></i>
+                        <p>请于 8:30 前到馆完成扫码签到，超时未签到系统将自动释放座位并记录爽约。</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 3. 动态操作按钮区 -->
+            <div class="flex gap-3 mb-6" id="action-buttons">
+                <!-- 待签到状态的按钮 -->
+                <button onclick="handleCheckIn()" id="btn-checkin" class="flex-1 bg-slate-800 text-white py-4 rounded-xl font-bold text-lg shadow-lg flex items-center justify-center gap-2 active:scale-95 transition">
+                    <i class="ph ph-qr-code text-2xl"></i> 扫码签到
+                </button>
+                
+                <!-- 使用中状态的按钮 (默认隐藏) -->
+                <button onclick="handleLeaveTemp()" id="btn-leave-temp" class="hidden flex-1 bg-yellow-500 text-white py-3 rounded-xl font-bold shadow-md flex items-center justify-center gap-2 active:scale-95 transition">
+                    <i class="ph ph-coffee text-xl"></i> 暂离
+                </button>
+                <button onclick="handleEndUse()" id="btn-end-use" class="hidden flex-1 bg-slate-200 text-slate-700 py-3 rounded-xl font-bold shadow-sm flex items-center justify-center gap-2 active:scale-95 transition hover:bg-red-50 hover:text-red-600">
+                    <i class="ph ph-power text-xl"></i> 结束使用
+                </button>
+
+                <!-- 暂离中状态的按钮 (默认隐藏) -->
+                <button onclick="handleReturn()" id="btn-return" class="hidden flex-1 bg-green-500 text-white py-4 rounded-xl font-bold text-lg shadow-lg flex items-center justify-center gap-2 active:scale-95 transition">
+                    <i class="ph ph-arrow-u-down-left text-2xl"></i> 返回入座
+                </button>
+            </div>
+
+            <!-- 4. 暂离规则 & 5. 信用分提示 -->
+            <div class="bg-slate-50 rounded-xl p-4 border border-slate-200">
+                <div class="flex justify-between items-center mb-3 pb-2 border-b border-slate-200">
+                    <h4 class="font-bold text-sm text-slate-700 flex items-center gap-1"><i class="ph ph-shield-check text-green-500"></i> 我的信用与规则</h4>
+                    <span class="text-xs bg-green-100 text-green-700 px-2 py-0.5 rounded font-bold">信用等级：良好</span>
+                </div>
+                <ul class="text-xs text-slate-600 space-y-2 list-disc pl-4 marker:text-slate-400">
+                    <li>当前爽约次数：<span class="font-bold text-slate-800">0</span> 次。</li>
+                    <li><strong>暂离规则：</strong>签到后如需离开，请在系统点击“暂离”。暂离超过 <span class="text-red-500 font-bold">120分钟</span> 系统将自动释放座位。</li>
+                    <li>连续爽约 3 次将限制预约功能 7 天。</li>
+                </ul>
+            </div>
+        </div>
+    </div>
+
+    <!-- ================= 页面 5：消息提醒页 ================= -->
+    <div id="page-messages" class="page-view px-0 pt-4 bg-slate-50 min-h-screen relative">
+        <div class="px-4 mb-2 flex justify-between items-center">
+            <h2 class="text-xl font-bold">消息中心</h2>
+            <button onclick="showToast('全部标记为已读')" class="text-xs text-blue-500 font-medium bg-blue-100 px-2 py-1.5 rounded active:scale-95 transition">全部已读</button>
+        </div>
+
+        <!-- 1. 消息分类 Tabs (带真实切换交互) -->
+        <div class="flex px-4 pt-2 border-b border-slate-200 overflow-x-auto hide-scrollbar gap-6 text-sm font-medium text-slate-500 bg-white sticky top-0 z-10 shadow-sm" id="message-tabs">
+            <button onclick="switchMsgTab(this, 'system')" class="msg-tab active text-blue-600 border-b-2 border-blue-600 pb-2 relative whitespace-nowrap transition-all">
+                系统通知 <span class="absolute top-0.5 -right-2.5 w-2 h-2 bg-red-500 rounded-full border border-white shadow-[0_0_2px_rgba(239,68,68,0.5)]"></span>
+            </button>
+            <button onclick="switchMsgTab(this, 'waitlist')" class="msg-tab pb-2 relative whitespace-nowrap transition-all hover:text-slate-800">
+                候补提醒 <span class="absolute top-0.5 -right-2.5 w-2 h-2 bg-red-500 rounded-full border border-white shadow-[0_0_2px_rgba(239,68,68,0.5)]"></span>
+            </button>
+            <button onclick="switchMsgTab(this, 'reservation')" class="msg-tab pb-2 relative whitespace-nowrap transition-all hover:text-slate-800">
+                预约消息
+            </button>
+            <button onclick="switchMsgTab(this, 'rules')" class="msg-tab pb-2 relative whitespace-nowrap transition-all hover:text-slate-800">
+                规则提醒
+            </button>
+        </div>
+
+        <!-- 2. 消息列表容器 -->
+        <div id="msg-list-container" class="p-4 space-y-4 pb-24">
+            
+            <!-- 消息：系统通知 (默认显示) -->
+            <div class="msg-item flex gap-3 items-start" data-category="system">
+                <div class="w-10 h-10 rounded-full bg-blue-100 text-blue-500 flex items-center justify-center shrink-0 shadow-sm border border-blue-200">
+                    <i class="ph-fill ph-speaker-hifi text-xl"></i>
+                </div>
+                <div class="bg-white p-3.5 rounded-xl rounded-tl-none border border-slate-100 flex-1 shadow-sm relative overflow-hidden">
+                    <div class="absolute right-0 top-0 w-1 h-full bg-blue-500"></div>
+                    <div class="flex justify-between items-center mb-1.5">
+                        <h4 class="font-bold text-sm text-slate-800 flex items-center gap-1">图书馆开馆时间调整 <span class="w-1.5 h-1.5 bg-red-500 rounded-full inline-block"></span></h4>
+                        <span class="text-xs text-slate-400">10分钟前</span>
+                    </div>
+                    <p class="text-xs text-slate-600 leading-relaxed">各位读者：受学校电力检修影响，本周五（10月20日）南楼图书馆将提前至 20:00 闭馆，请提前安排好学习时间。北楼正常开放不受影响。</p>
+                </div>
+            </div>
+
+            <!-- 消息：候补成功 -->
+            <div class="msg-item flex gap-3 items-start" data-category="waitlist" style="display: none;">
+                <div class="w-10 h-10 rounded-full bg-orange-100 text-orange-500 flex items-center justify-center shrink-0 shadow-sm border border-orange-200">
+                    <i class="ph-fill ph-bell-ringing text-xl"></i>
+                </div>
+                <div class="bg-white p-3.5 rounded-xl rounded-tl-none border border-slate-100 flex-1 shadow-sm relative overflow-hidden">
+                    <div class="absolute right-0 top-0 w-1 h-full bg-orange-400"></div>
+                    <div class="flex justify-between items-center mb-1.5">
+                        <h4 class="font-bold text-sm text-slate-800 flex items-center gap-1">候补座位已释放！ <span class="w-1.5 h-1.5 bg-red-500 rounded-full inline-block"></span></h4>
+                        <span class="text-xs text-slate-400">刚刚</span>
+                    </div>
+                    <p class="text-xs text-slate-600 mb-3 leading-relaxed">好消息！您关注的【南楼二楼东侧】已有空位释放，是否立即前往抢座？</p>
+                    <button onclick="bookSeat('南楼二楼东侧', '补漏专座'); showToast('锁定成功！已为您保留15分钟')" class="w-full bg-orange-500 text-white py-2.5 rounded-lg text-xs font-medium active:bg-orange-600 transition shadow-md shadow-orange-200">立即前往锁定</button>
+                </div>
+            </div>
+
+            <!-- 消息：预约成功 -->
+            <div class="msg-item flex gap-3 items-start" data-category="reservation" style="display: none;">
+                <div class="w-10 h-10 rounded-full bg-green-100 text-green-500 flex items-center justify-center shrink-0 shadow-sm border border-green-200">
+                    <i class="ph-fill ph-check-circle text-xl"></i>
+                </div>
+                <div class="bg-white p-3.5 rounded-xl rounded-tl-none border border-slate-100 flex-1 shadow-sm relative overflow-hidden">
+                    <div class="absolute right-0 top-0 w-1 h-full bg-green-500"></div>
+                    <div class="flex justify-between items-center mb-1.5">
+                        <h4 class="font-bold text-sm text-slate-800">预约成功提醒</h4>
+                        <span class="text-xs text-slate-400">昨天 22:30</span>
+                    </div>
+                    <p class="text-xs text-slate-600 mb-3 leading-relaxed">你已成功预约【南楼二楼 A区 12号位】，请务必于今日 8:30 前完成扫码签到。</p>
+                    <button onclick="switchPage('page-reservation')" class="w-full bg-slate-50 border border-slate-200 text-slate-700 py-2.5 rounded-lg text-xs font-medium active:bg-slate-100 transition">查看我的预约</button>
+                </div>
+            </div>
+
+            <!-- 消息：超时提醒 -->
+            <div class="msg-item flex gap-3 items-start" data-category="rules" style="display: none;">
+                <div class="w-10 h-10 rounded-full bg-yellow-100 text-yellow-600 flex items-center justify-center shrink-0 shadow-sm border border-yellow-200">
+                    <i class="ph-fill ph-warning text-xl"></i>
+                </div>
+                <div class="bg-white p-3.5 rounded-xl rounded-tl-none border border-slate-100 flex-1 shadow-sm relative overflow-hidden">
+                    <div class="absolute right-0 top-0 w-1 h-full bg-yellow-400"></div>
+                    <div class="flex justify-between items-center mb-1.5">
+                        <h4 class="font-bold text-sm text-slate-800">暂离即将超时</h4>
+                        <span class="text-xs text-slate-400">10-12 14:20</span>
+                    </div>
+                    <p class="text-xs text-slate-600 leading-relaxed">你的暂离时间已达 <span class="text-red-500 font-bold">100 分钟</span>，还剩 20 分钟即将触发自动释放规则，请及时返回座位并在系统确认。</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ================= 页面 6：管理员后台页 ================= -->
+    <div id="page-admin" class="page-view px-4 pt-6 bg-slate-900 min-h-screen text-slate-200">
+        <div class="flex justify-between items-center mb-6">
+            <h2 class="text-xl font-bold text-white flex items-center gap-2"><i class="ph-fill ph-shield-star text-blue-400"></i> 图书馆管理控制台</h2>
+            <button onclick="switchPage('page-home')" class="text-xs bg-slate-800 px-3 py-1 rounded text-slate-400 active:scale-95 transition">返回系统</button>
+        </div>
+
+        <!-- 1. 数据概览卡片 -->
+        <div class="grid grid-cols-2 gap-3 mb-6">
+            <div class="bg-slate-800 rounded-xl p-3 border border-slate-700 shadow-inner">
+                <p class="text-slate-400 text-xs mb-1">今日整体上座率</p>
+                <div class="text-2xl font-bold text-white">78.5% <i class="ph ph-trend-up text-sm text-green-400"></i></div>
+            </div>
+            <div class="bg-slate-800 rounded-xl p-3 border border-slate-700 shadow-inner">
+                <p class="text-slate-400 text-xs mb-1">当前拥挤区域</p>
+                <div class="text-lg font-bold text-red-400 truncate">南楼2楼 / 3楼</div>
+            </div>
+            <div class="bg-slate-800 rounded-xl p-3 border border-slate-700 shadow-inner">
+                <p class="text-slate-400 text-xs mb-1">今日爽约人数</p>
+                <div class="text-2xl font-bold text-white">42 <span class="text-xs font-normal">人次</span></div>
+            </div>
+            <div class="bg-slate-800 rounded-xl p-3 border border-slate-700 shadow-inner">
+                <p class="text-slate-400 text-xs mb-1">暂离超时释放</p>
+                <div class="text-2xl font-bold text-white">18 <span class="text-xs font-normal">个座位</span></div>
+            </div>
+        </div>
+
+        <!-- 修改5：新增“智能设备状态监控”卡片，强化物联网联动亮点 -->
+        <h3 class="text-sm font-bold text-white mb-3 mt-6 flex items-center gap-1"><i class="ph-fill ph-cpu text-blue-400"></i> 智能设备状态监控</h3>
+        <div class="grid grid-cols-2 gap-3 mb-6">
+            <div class="bg-slate-800 rounded-xl p-3 border border-slate-700 shadow-inner relative overflow-hidden">
+                <div class="absolute -right-2 -bottom-2 opacity-10"><i class="ph-fill ph-plug text-5xl"></i></div>
+                <p class="text-slate-400 text-xs mb-1">今日插座异常/报修</p>
+                <div class="text-2xl font-bold text-white">2 <span class="text-xs font-normal text-red-400">起</span></div>
+            </div>
+            <div class="bg-slate-800 rounded-xl p-3 border border-slate-700 shadow-inner relative overflow-hidden">
+                <div class="absolute -right-2 -bottom-2 opacity-10"><i class="ph-fill ph-warning-circle text-5xl"></i></div>
+                <p class="text-slate-400 text-xs mb-1">高故障热力区域</p>
+                <div class="text-sm font-bold text-red-400 mt-1 truncate">南楼二楼东侧</div>
+            </div>
+        </div>
+
+        <!-- 2. 区域利用率图 (CSS模拟) -->
+        <div class="bg-slate-800 rounded-xl p-4 mb-6 border border-slate-700">
+            <h3 class="text-sm font-bold text-white mb-4">各区域实时利用率监控</h3>
+            <div class="space-y-3">
+                <div>
+                    <div class="flex justify-between text-xs mb-1"><span class="text-slate-300">南楼二楼</span> <span class="text-red-400">95%</span></div>
+                    <div class="w-full bg-slate-700 rounded-full h-1.5"><div class="bg-red-500 h-1.5 rounded-full" style="width: 95%"></div></div>
+                </div>
+                <div>
+                    <div class="flex justify-between text-xs mb-1"><span class="text-slate-300">南楼三楼</span> <span class="text-red-500 font-bold">100%</span></div>
+                    <div class="w-full bg-slate-700 rounded-full h-1.5"><div class="bg-red-600 h-1.5 rounded-full" style="width: 100%"></div></div>
+                </div>
+                <div>
+                    <div class="flex justify-between text-xs mb-1"><span class="text-slate-300">北楼二楼</span> <span class="text-yellow-400">60%</span></div>
+                    <div class="w-full bg-slate-700 rounded-full h-1.5"><div class="bg-yellow-400 h-1.5 rounded-full" style="width: 60%"></div></div>
+                </div>
+                <div>
+                    <div class="flex justify-between text-xs mb-1"><span class="text-slate-300">北楼高层</span> <span class="text-green-400">30%</span></div>
+                    <div class="w-full bg-slate-700 rounded-full h-1.5"><div class="bg-green-400 h-1.5 rounded-full" style="width: 30%"></div></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 3. 问题区域标记 -->
+        <h3 class="text-sm font-bold text-white mb-3">AI 异常状态预警</h3>
+        <div class="flex flex-col gap-2 mb-6">
+            <div class="bg-red-900/30 border border-red-800/50 rounded-lg p-3 flex items-center justify-between">
+                <div class="flex items-center gap-2">
+                    <i class="ph-fill ph-warning text-red-400 text-lg"></i>
+                    <div>
+                        <div class="text-sm text-white font-medium">插座故障高发区</div>
+                        <div class="text-xs text-red-300">南楼二楼东侧（已累计报修5次）</div>
+                    </div>
+                </div>
+                <button onclick="showToast('已下发工单给后勤保障处'); this.innerText='已派单'; this.classList.add('opacity-50')" class="text-xs bg-red-800 text-white px-2 py-1 rounded transition active:scale-95">派单维修</button>
+            </div>
+            <div class="bg-orange-900/30 border border-orange-800/50 rounded-lg p-3 flex items-center justify-between">
+                <div class="flex items-center gap-2">
+                    <i class="ph-fill ph-users text-orange-400 text-lg"></i>
+                    <div>
+                        <div class="text-sm text-white font-medium">占座投诉高发区</div>
+                        <div class="text-xs text-orange-300">北楼二楼卡座（今日投诉3起）</div>
+                    </div>
+                </div>
+                <button onclick="showToast('已调取监控并发送弹窗警告')" class="text-xs bg-orange-800 text-white px-2 py-1 rounded transition active:scale-95">监控干预</button>
+            </div>
+        </div>
+
+        <!-- 4. 管理动作入口 -->
+        <h3 class="text-sm font-bold text-white mb-3">快捷管理操作</h3>
+        <div class="grid grid-cols-2 gap-3 mb-8">
+            <button onclick="showToast('跳转规则配置中心...')" class="bg-slate-800 border border-slate-700 p-3 rounded-lg flex flex-col items-center justify-center gap-2 hover:bg-slate-700 transition active:scale-95">
+                <i class="ph ph-faders text-2xl text-slate-300"></i>
+                <span class="text-xs">调整预约规则</span>
+            </button>
+            <button onclick="showToast('考试周模式已开启：暂离时间缩短为30分钟', 'success')" class="bg-blue-600/20 border border-blue-500/50 p-3 rounded-lg flex flex-col items-center justify-center gap-2 hover:bg-blue-600/30 transition active:scale-95">
+                <i class="ph ph-student text-2xl text-blue-400"></i>
+                <span class="text-xs text-blue-200">开启考试周模式</span>
+            </button>
+        </div>
+    </div>
+
+
+    <!-- ================= 5. 底部导航栏 ================= -->
+    <div id="bottom-nav" class="fixed bottom-0 w-full max-w-[480px] bg-white border-t border-slate-200 flex justify-between px-2 py-1 pb-safe shadow-[0_-5px_15px_rgba(0,0,0,0.02)] z-50">
+        <button onclick="switchPage('page-home')" class="nav-btn flex-1 flex flex-col items-center justify-center py-2 text-blue-600">
+            <i class="ph-fill ph-house text-2xl mb-1"></i>
+            <span class="text-[10px] font-medium">首页</span>
+        </button>
+        <button onclick="switchPage('page-heatmap')" class="nav-btn flex-1 flex flex-col items-center justify-center py-2 text-slate-400 hover:text-slate-600">
+            <i class="ph ph-map-trifold text-2xl mb-1"></i>
+            <span class="text-[10px] font-medium">找座</span>
+        </button>
+        <!-- 中间的突出按钮 -->
+        <button onclick="switchPage('page-ai')" class="nav-btn flex-1 flex flex-col items-center justify-center py-1 -mt-4">
+            <div class="bg-blue-600 text-white w-12 h-12 rounded-full flex items-center justify-center shadow-lg border-4 border-slate-50 mb-1 active:scale-95 transition">
+                <i class="ph-fill ph-magic-wand text-xl"></i>
+            </div>
+            <span class="text-[10px] font-medium text-slate-600">推荐</span>
+        </button>
+        <button onclick="switchPage('page-reservation')" class="nav-btn flex-1 flex flex-col items-center justify-center py-2 text-slate-400 hover:text-slate-600">
+            <i class="ph ph-calendar-check text-2xl mb-1"></i>
+            <span class="text-[10px] font-medium">我的预约</span>
+        </button>
+        <button onclick="switchPage('page-messages')" class="nav-btn flex-1 flex flex-col items-center justify-center py-2 text-slate-400 hover:text-slate-600 relative">
+            <i class="ph ph-chat-centered-text text-2xl mb-1"></i>
+            <span class="text-[10px] font-medium">消息</span>
+        </button>
+    </div>
+
+</div>
+
+<script>
+    // --- 1. 全局消息提示框 (Toast) 系统 ---
+    function showToast(message, type = 'success') {
+        const container = document.getElementById('toast-container');
+        const toast = document.createElement('div');
+        
+        // 根据类型设置颜色
+        const bgClass = type === 'error' ? 'bg-red-600' : 'bg-slate-800';
+        const icon = type === 'success' ? '<i class="ph-fill ph-check-circle text-green-400 text-lg"></i>' : '<i class="ph-fill ph-info text-blue-400 text-lg"></i>';
+        
+        toast.className = `${bgClass} text-white px-4 py-3 rounded-xl shadow-2xl text-sm transition-all duration-300 opacity-0 transform -translate-y-4 flex items-center gap-2 min-w-[200px] justify-center`;
+        toast.innerHTML = `${icon} <span>${message}</span>`;
+        
+        container.appendChild(toast);
+
+        // 触发进场动画
+        setTimeout(() => {
+            toast.classList.remove('opacity-0', '-translate-y-4');
+            toast.classList.add('opacity-100', 'translate-y-0');
+        }, 10);
+
+        // 定时移除
+        setTimeout(() => {
+            toast.classList.remove('opacity-100', 'translate-y-0');
+            toast.classList.add('opacity-0', '-translate-y-4');
+            setTimeout(() => toast.remove(), 300); // 等待动画结束
+        }, 2500);
+    }
+
+    // --- 候补队列交互 ---
+    function waitlistSeat(area) {
+        showToast(`已成功加入【${area}】的候补队列！有空位将第一时间通知您。`, 'success');
+    }
+
+    // --- 2. 页面导航系统 ---
+    function switchPage(pageId) {
+        document.querySelectorAll('.page-view').forEach(el => {
+            el.classList.remove('active');
+        });
+        document.getElementById(pageId).classList.add('active');
+        
+        const bottomNav = document.getElementById('bottom-nav');
+        if (pageId === 'page-admin') {
+            bottomNav.style.display = 'none';
+        } else {
+            bottomNav.style.display = 'flex';
+            updateNavState(pageId);
+        }
+        document.getElementById('app-container').scrollTo(0, 0);
+    }
+
+    function updateNavState(pageId) {
+        const navMap = {
+            'page-home': 0, 'page-heatmap': 1, 'page-ai': 2, 'page-reservation': 3, 'page-messages': 4
+        };
+        const index = navMap[pageId];
+        if (index === undefined) return;
+
+        const btns = document.querySelectorAll('.nav-btn');
+        btns.forEach((btn, i) => {
+            if (i !== 2) { // 排除中间突出按钮
+                btn.className = 'nav-btn flex-1 flex flex-col items-center justify-center py-2 text-slate-400 hover:text-slate-600 transition';
+                const icon = btn.querySelector('i');
+                icon.className = icon.className.replace('ph-fill', 'ph');
+            }
+            if (i === index && i !== 2) { // 设置高亮
+                btn.className = 'nav-btn flex-1 flex flex-col items-center justify-center py-2 text-blue-600 transition scale-110';
+                const icon = btn.querySelector('i');
+                icon.className = icon.className.replace('ph ', 'ph-fill ');
+            }
+        });
+    }
+
+    // --- 3. 增强：热力图楼层与筛选交互 ---
+    function selectFloor(btn) {
+        // 重置所有按钮样式
+        const btns = document.getElementById('floor-tabs').querySelectorAll('button');
+        btns.forEach(b => {
+            b.className = 'whitespace-nowrap px-4 py-1.5 rounded-full bg-slate-100 text-slate-600 text-sm transition active:scale-95';
+        });
+        // 高亮当前按钮
+        btn.className = 'whitespace-nowrap px-4 py-1.5 rounded-full bg-blue-500 text-white text-sm font-medium transition active:scale-95 shadow-md shadow-blue-200';
+        showToast('正在加载楼层实时数据...');
+        
+        // 执行筛选逻辑
+        applyFilters();
+    }
+
+    function toggleFilter(btn) {
+        btn.classList.toggle('active-filter');
+        btn.classList.toggle('bg-blue-50');
+        btn.classList.toggle('border-blue-300');
+        btn.classList.toggle('text-blue-600');
+        
+        // 执行筛选逻辑
+        applyFilters();
+    }
+
+    // 区域过滤逻辑
+    function applyFilters() {
+        const activeFloorBtn = document.querySelector('#floor-tabs button.bg-blue-500');
+        const activeFloor = activeFloorBtn ? activeFloorBtn.getAttribute('data-floor') : '全部';
+        const activeFilters = Array.from(document.querySelectorAll('.active-filter')).map(btn => btn.innerText.trim());
+        const cards = document.querySelectorAll('#heatmap-cards > div:not(#heatmap-empty-state)');
+        let visibleCount = 0;
+
+        cards.forEach(card => {
+            const text = card.innerText;
+            const title = card.querySelector('h3').innerText;
+            let isMatch = true;
+
+            if (activeFloor !== '全部') {
+                let floorMatch = false;
+                if (activeFloor === '南楼二楼' && title.includes('南楼二楼')) floorMatch = true;
+                if (activeFloor === '南楼三楼' && title.includes('南楼三楼')) floorMatch = true;
+                if (activeFloor === '南楼四五楼' && title.includes('南楼四/五楼')) floorMatch = true;
+                if (activeFloor === '北楼低层' && (title.includes('北楼一楼') || title.includes('北楼二楼'))) floorMatch = true;
+                if (activeFloor === '北楼高层' && (title.includes('北楼三') || title.includes('北楼四') || title.includes('北楼五'))) floorMatch = true;
+                
+                if (!floorMatch) {
+                    isMatch = false;
+                }
+            }
+
+            if (isMatch) {
+                activeFilters.forEach(filter => {
+                    if (filter.includes('空闲') && !text.includes('空闲')) {
+                        isMatch = false;
+                    }
+                    if (filter.includes('有电') && !text.includes('有电')) {
+                        isMatch = false;
+                    }
+                    if (filter.includes('安静') && !text.includes('安静')) {
+                        isMatch = false;
+                    }
+                    if (filter.includes('插座正常')) {
+                        if (!text.includes('有电') || text.includes('维修中')) {
+                            isMatch = false;
+                        }
+                    }
+                });
+            }
+
+            if (isMatch) {
+                card.style.display = 'block';
+                card.classList.remove('animate-fade-in');
+                void card.offsetWidth; 
+                card.classList.add('animate-fade-in');
+                visibleCount++;
+            } else {
+                card.style.display = 'none';
+            }
+        });
+
+        let emptyState = document.getElementById('heatmap-empty-state');
+        if (visibleCount === 0) {
+            if (!emptyState) {
+                const emptyHtml = `<div id="heatmap-empty-state" class="text-center py-12 text-slate-400 animate-fade-in">
+                    <i class="ph ph-magnifying-glass-minus text-5xl mb-3 opacity-50"></i>
+                    <p class="text-sm">当前区域没有符合全部条件的座位</p>
+                </div>`;
+                document.getElementById('heatmap-cards').insertAdjacentHTML('beforeend', emptyHtml);
+            } else {
+                emptyState.style.display = 'block';
+            }
+        } else if (emptyState) {
+            emptyState.style.display = 'none';
+        }
+    }
+
+    // --- 4. 增强：AI推荐页交互与算法输出样式 ---
+    function goToAI(requirementName) {
+        switchPage('page-ai');
+        
+        let reqKey = requirementName;
+        if (!reqKey || reqKey === '综合智能推荐') reqKey = '带电脑学习办公'; 
+        
+        document.getElementById('ai-current-req').innerText = reqKey;
+        
+        const tags = document.getElementById('ai-tags');
+        if (reqKey === '沉浸式安静学习') {
+            tags.innerHTML = '<span class="bg-slate-700 px-2 py-1 rounded border border-slate-600">绝对安静区</span><span class="bg-slate-700 px-2 py-1 rounded border border-slate-600">护眼灯光</span>';
+        } else if (reqKey === '快速就近找座') {
+            tags.innerHTML = '<span class="bg-slate-700 px-2 py-1 rounded border border-slate-600">距离最近</span><span class="bg-slate-700 px-2 py-1 rounded border border-slate-600">空位率>50%</span>';
+        } else if (reqKey === '小组拼桌讨论') {
+            tags.innerHTML = '<span class="bg-slate-700 px-2 py-1 rounded border border-slate-600">允许讨论</span><span class="bg-slate-700 px-2 py-1 rounded border border-slate-600">可拼桌大空间</span>';
+        } else if (reqKey === '考研背诵专区') {
+            tags.innerHTML = '<span class="bg-slate-700 px-2 py-1 rounded border border-slate-600">允许发声</span><span class="bg-slate-700 px-2 py-1 rounded border border-slate-600">独立背诵区</span>';
+        } else {
+            tags.innerHTML = '<span class="bg-slate-700 px-2 py-1 rounded border border-slate-600">偏好安静</span><span class="bg-slate-700 px-2 py-1 rounded border border-slate-600">必须有电</span><span class="bg-slate-700 px-2 py-1 rounded border border-slate-600">插座完好</span>';
+        }
+
+        // 修改3：将普通文案重写为“算法日志输出”样式
+        const scenariosData = {
+            '带电脑学习办公': [
+                {
+                    title: '南楼二楼东侧 独立座', status: '当前紧张', statusClass: 'text-orange-500 bg-orange-50',
+                    tags: ['<i class="ph ph-check-circle text-green-500"></i> 有电', '<i class="ph ph-check-circle text-green-500"></i> 插座正常'],
+                    reason: `
+                        <div class="font-bold mb-1.5 flex items-center gap-1.5 text-purple-600"><i class="ph-fill ph-code"></i> AI 决策路径</div>
+                        <ul class="space-y-1.5 opacity-90">
+                            <li class="flex items-start gap-1.5"><i class="ph-fill ph-check-circle mt-0.5 text-green-500"></i> 符合“带电脑”环境需求</li>
+                            <li class="flex items-start gap-1.5"><i class="ph-fill ph-shield-check mt-0.5 text-blue-500"></i> 已主动避开该区域 2 个报修插座</li>
+                            <li class="flex items-start gap-1.5"><i class="ph-fill ph-trend-up mt-0.5 text-orange-500"></i> 当前热度 95%，预计 20 分钟内释放</li>
+                            <li class="flex items-start gap-1.5 font-medium"><i class="ph-fill ph-target mt-0.5 text-purple-500"></i> 综合匹配度：98%</li>
+                        </ul>
+                    `,
+                    area: '南楼二楼东侧', seat: '12号位', match: '98%', best: true
+                },
+                {
+                    title: '南楼四/五楼 靠窗位', status: '较空闲', statusClass: 'text-green-500 bg-green-50',
+                    tags: ['<i class="ph ph-check-circle text-green-500"></i> 有电', '<i class="ph ph-sun text-yellow-500"></i> 采光好'],
+                    reason: `
+                        <div class="font-bold mb-1.5 flex items-center gap-1.5 text-slate-700"><i class="ph-fill ph-code"></i> AI 决策路径</div>
+                        <ul class="space-y-1.5 opacity-90">
+                            <li class="flex items-start gap-1.5"><i class="ph-fill ph-check-circle mt-0.5 text-green-500"></i> 设备符合需求，采光条件佳</li>
+                            <li class="flex items-start gap-1.5"><i class="ph-fill ph-trend-down mt-0.5 text-blue-500"></i> 楼层人流密度低，适合长时间办公</li>
+                            <li class="flex items-start gap-1.5 font-medium"><i class="ph-fill ph-target mt-0.5 text-slate-500"></i> 综合匹配度：88%</li>
+                        </ul>
+                    `,
+                    area: '南楼四/五楼', seat: '靠窗A05', match: '88%', best: false
+                }
+            ],
+            '沉浸式安静学习': [
+                {
+                    title: '北楼四楼 阅览区', status: '空闲充足', statusClass: 'text-green-500 bg-green-50',
+                    tags: ['<i class="ph ph-speaker-slash text-green-500"></i> 绝对安静', '<i class="ph ph-battery-warning text-orange-500"></i> 无电'],
+                    reason: `
+                        <div class="font-bold mb-1.5 flex items-center gap-1.5 text-purple-600"><i class="ph-fill ph-code"></i> AI 决策路径</div>
+                        <ul class="space-y-1.5 opacity-90">
+                            <li class="flex items-start gap-1.5"><i class="ph-fill ph-check-circle mt-0.5 text-green-500"></i> 环境符合“绝对安静”偏好</li>
+                            <li class="flex items-start gap-1.5"><i class="ph-fill ph-chart-line-down mt-0.5 text-blue-500"></i> 历史环境噪音分贝全馆最低</li>
+                            <li class="flex items-start gap-1.5"><i class="ph-fill ph-warning-circle mt-0.5 text-orange-500"></i> 注意：该区域无充电设备</li>
+                            <li class="flex items-start gap-1.5 font-medium"><i class="ph-fill ph-target mt-0.5 text-purple-500"></i> 综合匹配度：99%</li>
+                        </ul>
+                    `,
+                    area: '北楼四楼 阅览区', seat: 'B区18号', match: '99%', best: true
+                }
+            ],
+            '小组拼桌讨论': [
+                {
+                    title: '北楼二楼 卡座区', status: '空位较多', statusClass: 'text-green-500 bg-green-50',
+                    tags: ['<i class="ph ph-users text-purple-500"></i> 适合拼桌', '<i class="ph ph-chats text-blue-500"></i> 允许讨论'],
+                    reason: `
+                        <div class="font-bold mb-1.5 flex items-center gap-1.5 text-purple-600"><i class="ph-fill ph-code"></i> AI 决策路径</div>
+                        <ul class="space-y-1.5 opacity-90">
+                            <li class="flex items-start gap-1.5"><i class="ph-fill ph-check-circle mt-0.5 text-green-500"></i> 划定为开放式讨论区规则</li>
+                            <li class="flex items-start gap-1.5"><i class="ph-fill ph-users mt-0.5 text-blue-500"></i> 检测到当前有连续空位，支持拼桌</li>
+                            <li class="flex items-start gap-1.5 font-medium"><i class="ph-fill ph-target mt-0.5 text-purple-500"></i> 综合匹配度：96%</li>
+                        </ul>
+                    `,
+                    area: '北楼二楼 卡座区', seat: '08号桌', match: '96%', best: true
+                }
+            ],
+            '考研背诵专区': [
+                {
+                    title: '北楼一楼 背诵区', status: '空闲', statusClass: 'text-green-500 bg-green-50',
+                    tags: ['<i class="ph ph-megaphone text-blue-500"></i> 专属发声', '<i class="ph ph-door-open text-green-500"></i> 无需预约'],
+                    reason: `
+                        <div class="font-bold mb-1.5 flex items-center gap-1.5 text-purple-600"><i class="ph-fill ph-code"></i> AI 决策路径</div>
+                        <ul class="space-y-1.5 opacity-90">
+                            <li class="flex items-start gap-1.5"><i class="ph-fill ph-check-circle mt-0.5 text-green-500"></i> 馆内唯一独立发声专区</li>
+                            <li class="flex items-start gap-1.5"><i class="ph-fill ph-shield-check mt-0.5 text-blue-500"></i> 物理隔音良好，不影响借阅区</li>
+                            <li class="flex items-start gap-1.5 font-medium"><i class="ph-fill ph-target mt-0.5 text-purple-500"></i> 综合匹配度：98%</li>
+                        </ul>
+                    `,
+                    area: '北楼一楼 背诵区', seat: '自由站立位', match: '98%', best: true
+                }
+            ],
+            '快速就近找座': [
+                {
+                    title: '南楼二楼 东侧', status: '紧张', statusClass: 'text-orange-500 bg-orange-50',
+                    tags: ['<i class="ph ph-person-simple-run text-green-500"></i> 距离最近', '<i class="ph ph-plug text-blue-500"></i> 有电'],
+                    reason: `
+                        <div class="font-bold mb-1.5 flex items-center gap-1.5 text-purple-600"><i class="ph-fill ph-code"></i> AI 决策路径</div>
+                        <ul class="space-y-1.5 opacity-90">
+                            <li class="flex items-start gap-1.5"><i class="ph-fill ph-check-circle mt-0.5 text-green-500"></i> LBS定位：距当前入口直线距离最短</li>
+                            <li class="flex items-start gap-1.5"><i class="ph-fill ph-trend-down mt-0.5 text-blue-500"></i> 过滤爆满区域，目前余 5 个零星空位</li>
+                            <li class="flex items-start gap-1.5 font-medium"><i class="ph-fill ph-target mt-0.5 text-purple-500"></i> 综合匹配度：92%</li>
+                        </ul>
+                    `,
+                    area: '南楼二楼 东侧', seat: '01号位', match: '92%', best: true
+                }
+            ]
+        };
+
+        const cardsData = scenariosData[reqKey] || scenariosData['带电脑学习办公'];
+        const container = document.getElementById('ai-recommendation-list');
+        
+        container.innerHTML = cardsData.map(card => {
+            const reasonBgClass = card.best ? 'bg-purple-50 text-purple-800 border-purple-100' : 'bg-slate-50 text-slate-600 border-slate-100';
+            
+            // 修改4：智能判断主按钮类型（候补还是预约）
+            const isFull = card.status.includes('爆满') || card.status.includes('紧张');
+            const btnText = isFull ? '空位候补' : '立即预约';
+            const btnIcon = isFull ? '<i class="ph-fill ph-bell-ringing"></i>' : '';
+            const btnAction = isFull ? `waitlistSeat('${card.title}')` : `bookSeat('${card.area}', '${card.seat}')`;
+            
+            // 按钮颜色逻辑：如果是最佳且可预约，紫色；如果是最佳但需候补，橙色；其他常规色。
+            let btnClass = '';
+            if (card.best) {
+                btnClass = isFull ? 'bg-orange-500 text-white hover:bg-orange-600 shadow-md shadow-orange-200' : 'bg-purple-600 text-white hover:bg-purple-700 shadow-md shadow-purple-200';
+            } else {
+                btnClass = isFull ? 'bg-orange-100 text-orange-700 hover:bg-orange-200' : 'bg-slate-800 text-white shadow-md hover:bg-slate-900';
+            }
+
+            return `
+            <div class="bg-white rounded-xl p-4 border ${card.best ? 'border-purple-200 border-2' : 'border-slate-200'} shadow-md relative overflow-hidden">
+                ${card.best ? `<div class="absolute top-0 left-0 bg-gradient-to-r from-purple-500 to-indigo-500 text-white text-xs font-bold px-3 py-1.5 rounded-br-xl shadow-sm flex items-center gap-1 z-10"><i class="ph-fill ph-medal"></i> 最佳匹配 (${card.match})</div>` : ''}
+                <div class="${card.best ? 'mt-5' : ''} flex justify-between items-start relative z-10">
+                    <h4 class="font-bold text-lg text-slate-800">${card.title}</h4>
+                    <span class="${card.statusClass} text-xs font-bold px-2 py-1 rounded">${card.status}</span>
+                </div>
+                <ul class="text-sm text-slate-600 mt-2 flex gap-3 relative z-10">
+                    ${card.tags.map(tag => `<li class="flex items-center gap-1">${tag}</li>`).join('')}
+                </ul>
+                <div class="${reasonBgClass} text-xs p-3 rounded-lg mt-3 border relative z-10 leading-relaxed shadow-inner">
+                    ${card.reason}
+                </div>
+                <div class="flex gap-2 mt-4 relative z-10">
+                    <button onclick="switchPage('page-heatmap')" class="flex-1 bg-slate-100 text-slate-700 py-2.5 rounded-lg text-sm font-medium hover:bg-slate-200 transition active:scale-95">查看热力图</button>
+                    <button onclick="${btnAction}" class="flex-1 ${btnClass} py-2.5 rounded-lg text-sm font-medium transition active:scale-95 flex justify-center items-center gap-1">${btnIcon} ${btnText}</button>
+                </div>
+            </div>`;
+        }).join('');
+
+        document.getElementById('ai-loading').style.display = 'flex';
+        document.getElementById('ai-content').style.display = 'none';
+
+        setTimeout(() => {
+            document.getElementById('ai-loading').style.display = 'none';
+            document.getElementById('ai-content').style.display = 'block';
+            showToast('已为您匹配到专属推荐区域');
+        }, 1200);
+    }
+
+    // 一键预约功能
+    function bookSeat(area, seat) {
+        showToast(`成功锁定：${area} ${seat}`);
+        
+        document.getElementById('res-area').innerText = area;
+        document.getElementById('res-seat').innerText = seat;
+        
+        document.getElementById('reservation-content').style.display = 'block';
+        document.getElementById('empty-reservation').style.display = 'none';
+        resetReservationStatus();
+
+        setTimeout(() => {
+            switchPage('page-reservation');
+        }, 1000);
+    }
+
+    // --- 5. 增强：预约与签到状态闭环逻辑 ---
+    function resetReservationStatus() {
+        const tag = document.getElementById('res-status-tag');
+        const card = document.getElementById('res-card');
+        tag.innerText = '当前状态：待签到';
+        tag.className = 'text-xs font-bold text-blue-600 bg-blue-50 px-2 py-1 rounded mb-2 inline-block';
+        card.className = 'bg-white rounded-2xl p-5 shadow-md border-t-4 border-blue-500 mb-4 relative overflow-hidden transition-all duration-300';
+        
+        document.getElementById('btn-checkin').style.display = 'flex';
+        document.getElementById('btn-leave-temp').style.display = 'none';
+        document.getElementById('btn-end-use').style.display = 'none';
+        document.getElementById('btn-return').style.display = 'none';
+    }
+
+    function handleCheckIn() {
+        showToast('扫码签到成功，开始计算使用时长！');
+        
+        const tag = document.getElementById('res-status-tag');
+        const card = document.getElementById('res-card');
+        
+        tag.innerText = '状态：使用中';
+        tag.className = 'text-xs font-bold text-green-700 bg-green-100 px-2 py-1 rounded mb-2 inline-block';
+        card.className = 'bg-white rounded-2xl p-5 shadow-md border-t-4 border-green-500 mb-4 relative overflow-hidden transition-all duration-300';
+        document.getElementById('res-icon').className = 'absolute -right-6 -top-6 opacity-5 text-green-500';
+
+        document.getElementById('btn-checkin').style.display = 'none';
+        document.getElementById('btn-leave-temp').style.display = 'flex';
+        document.getElementById('btn-end-use').style.display = 'flex';
+    }
+
+    function handleLeaveTemp() {
+        showToast('已申请暂离，座位为您保留 120 分钟');
+        
+        const tag = document.getElementById('res-status-tag');
+        const card = document.getElementById('res-card');
+        
+        tag.innerHTML = '状态：暂离中 <span class="text-red-500 ml-1">剩119分钟</span>';
+        tag.className = 'text-xs font-bold text-yellow-700 bg-yellow-100 px-2 py-1 rounded mb-2 inline-block';
+        card.className = 'bg-white rounded-2xl p-5 shadow-md border-t-4 border-yellow-500 mb-4 relative overflow-hidden transition-all duration-300';
+        document.getElementById('res-icon').className = 'absolute -right-6 -top-6 opacity-5 text-yellow-500';
+
+        document.getElementById('btn-leave-temp').style.display = 'none';
+        document.getElementById('btn-end-use').style.display = 'none';
+        document.getElementById('btn-return').style.display = 'flex';
+    }
+
+    function handleReturn() {
+        showToast('已返回入座，倒计时取消');
+        handleCheckIn();
+        showToast('欢迎回来继续学习！');
+    }
+
+    function handleEndUse() {
+        if(confirm("确定要结束使用并释放该座位吗？")) {
+            showToast('座位已释放，感谢您的使用！');
+            document.getElementById('reservation-content').style.display = 'none';
+            document.getElementById('empty-reservation').style.display = 'flex';
+        }
+    }
+
+    // --- 6. 增强：消息中心 Tabs 切换逻辑 ---
+    function switchMsgTab(btn, category) {
+        // 1. 重置所有 tab 样式
+        const tabs = document.querySelectorAll('.msg-tab');
+        tabs.forEach(t => {
+            t.classList.remove('text-blue-600', 'border-b-2', 'border-blue-600');
+            t.classList.add('text-slate-500');
+        });
+        
+        // 2. 激活当前 tab
+        btn.classList.remove('text-slate-500');
+        btn.classList.add('text-blue-600', 'border-b-2', 'border-blue-600');
+
+        // 3. 点击后消除红点 (模拟已读状态交互)
+        const dot = btn.querySelector('span.bg-red-500');
+        if (dot) dot.remove();
+
+        // 4. 过滤消息卡片并播放进入动画
+        const msgs = document.querySelectorAll('.msg-item');
+        let visibleCount = 0;
+        msgs.forEach(msg => {
+            if (msg.getAttribute('data-category') === category) {
+                msg.style.display = 'flex';
+                // 触发进场动画
+                msg.classList.remove('animate-fade-in');
+                void msg.offsetWidth; 
+                msg.classList.add('animate-fade-in');
+                visibleCount++;
+            } else {
+                msg.style.display = 'none';
+            }
+        });
+
+        // 5. 处理空状态 (当该分类下无消息时)
+        let emptyState = document.getElementById('msg-empty-state');
+        if (visibleCount === 0) {
+            if (!emptyState) {
+                const emptyHtml = `<div id="msg-empty-state" class="text-center py-24 text-slate-400 animate-fade-in w-full flex flex-col items-center">
+                    <div class="w-16 h-16 bg-slate-100 rounded-full flex items-center justify-center mb-3 border border-slate-200">
+                        <i class="ph ph-envelope-simple-open text-3xl text-slate-300"></i>
+                    </div>
+                    <p class="text-sm font-medium text-slate-500">暂无此类消息</p>
+                    <p class="text-[10px] text-slate-400 mt-1">有新动态会在这里提醒你</p>
+                </div>`;
+                document.getElementById('msg-list-container').insertAdjacentHTML('beforeend', emptyHtml);
+            } else {
+                emptyState.style.display = 'flex';
+            }
+        } else if (emptyState) {
+            emptyState.style.display = 'none';
+        }
+    }
+
+    if (CSS.supports('padding-bottom: env(safe-area-inset-bottom)')) {
+        document.getElementById('bottom-nav').style.paddingBottom = 'env(safe-area-inset-bottom)';
+    }
+</script>
+</body>
+</html>
